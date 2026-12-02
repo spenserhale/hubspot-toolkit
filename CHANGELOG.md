@@ -6,9 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** `.env` is read only from the working folder. A `.env` in a parent folder is no longer read: run from the folder that holds it, export the variables, or move the token to the OS keychain with `hubspot auth set hubspot`.
+- **Breaking:** the standalone binary no longer lets Bun load `.env` files. The toolkit still reads the `HUBSPOT_*` keys from `./.env` itself. Other variables there, such as `HTTPS_PROXY`, and other files such as `.env.local` no longer affect the binary; export them instead.
+- `--help`, error hints and docs recommend the OS keychain first, then `./.env`, then exported variables. Which source wins is unchanged: process env, then `./.env`, then the keychain.
+
 ### Security
 
 - Standalone binaries no longer load `bunfig.toml` from the directory they run in. A `preload` entry there could run code.
+- `HUBSPOT_BASE_URL` from `./.env` is used only when `HUBSPOT_ACCESS_TOKEN` comes from the same file. Otherwise every command that calls the API exits 3 before sending anything. A `.env` you didn't write can no longer send a token from the keychain or your environment to another server.
+- Standalone binaries no longer load `.env` files through Bun, so a `.env` can't change their proxy or TLS settings.
 
 ## [0.2.0] - 2026-11-10
 

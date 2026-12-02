@@ -83,16 +83,18 @@ describe("keychain credential resolution", () => {
     expect(fromOverride.credentialSources["HUBSPOT_ACCESS_TOKEN"]).toBe("override");
   });
 
-  it("uses the nearest .env and reports a Bun-loaded value as its file", () => {
+  it("reads only the working folder's .env and reports a Bun-loaded copy as that file", () => {
     const parent = tempDir();
     const child = join(parent, "child");
     mkdirSync(child);
-    writeFileSync(join(parent, ".env"), "HUBSPOT_ACCESS_TOKEN=parent\nHUBSPOT_BASE_URL=b1\n");
+    writeFileSync(join(parent, ".env"), "HUBSPOT_ACCESS_TOKEN=parent\nHUBSPOT_BASE_URL=https://parent.example\n");
     writeFileSync(join(child, ".env"), "HUBSPOT_ACCESS_TOKEN=child\n");
     const state = resolveConfigState({}, { cwd: child, env: { HUBSPOT_ACCESS_TOKEN: "child" } });
     expect(state.accessToken).toBe("child");
     expect(state.credentialSources["HUBSPOT_ACCESS_TOKEN"]).toBe(`envfile:${join(child, ".env")}`);
-    expect(state.baseUrl).toBe("b1");
+    expect(state.baseUrl).toBe("https://api.hubapi.com");
+    expect(state.sources["baseUrl"]).toBe("default");
+    expect(state.envFiles).toEqual([join(child, ".env")]);
   });
 
   it("only asks the keychain for keys env and .env did not supply", async () => {

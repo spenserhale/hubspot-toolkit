@@ -53,7 +53,9 @@ export function bunSecretStore(service: string = KEYCHAIN_SERVICE): SecretStore 
     const secrets = bunSecretsApi();
     if (!secrets) {
       throw new HubspotConfigError("The OS keychain is not available in this runtime", {
-        hint: "Run hubspot-toolkit with Bun 1.3 or newer, or set HUBSPOT_ACCESS_TOKEN through env, .env, or op run.",
+        hint:
+          "Run hubspot-toolkit with Bun 1.3 or newer, or put HUBSPOT_ACCESS_TOKEN in .env in the working " +
+          "folder, or export it (op run works too).",
       });
     }
     return secrets;
@@ -67,7 +69,8 @@ export function bunSecretStore(service: string = KEYCHAIN_SERVICE): SecretStore 
         got: error instanceof Error ? error.message : String(error),
         hint:
           "On macOS, unlock the login keychain and allow access when prompted. On Linux, start a " +
-          "Secret Service daemon (GNOME Keyring or KWallet). Otherwise set HUBSPOT_ACCESS_TOKEN through env or op run.",
+          "Secret Service daemon (GNOME Keyring or KWallet). Otherwise put HUBSPOT_ACCESS_TOKEN in .env in the " +
+          "working folder, or export it (op run works too).",
         cause: error,
       });
     }

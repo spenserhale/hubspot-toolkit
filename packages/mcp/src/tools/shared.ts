@@ -3,8 +3,9 @@ import { UserError } from "fastmcp";
 import { HubspotClient, HubspotError, loadConfig } from "@hubspot-toolkit/sdk";
 
 /**
- * Resolve config on every call (env > .env > OS keychain), so a token stored
+ * Resolve config on every call (env > ./.env > OS keychain), so a token stored
  * or rotated with `hubspot auth set` applies without restarting the MCP host.
+ * `./.env` is the one in the folder the MCP host starts the server in.
  */
 export async function makeClient(): Promise<HubspotClient> {
   try {

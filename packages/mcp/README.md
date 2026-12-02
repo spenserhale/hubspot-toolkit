@@ -52,6 +52,8 @@ The server reads the keychain on every tool call, so `hubspot auth set` takes ef
 
 An `env` block with `HUBSPOT_ACCESS_TOKEN` still works and takes precedence over the keychain. Set `HUBSPOT_KEYCHAIN=0` there to skip the keychain entirely.
 
+The server reads `.env` only from the folder the MCP host starts it in, and uses `HUBSPOT_BASE_URL` from that file only when `HUBSPOT_ACCESS_TOKEN` is in the same file. Because the server runs from source with `bun run`, Bun also reads `bunfig.toml` and `.env` files from that folder. Use hosts that start it in a folder you trust.
+
 ## Development
 
 ```bash

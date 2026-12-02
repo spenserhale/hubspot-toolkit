@@ -9,7 +9,8 @@ export const showConfigCommand = buildCommand({
     fullDescription:
       "Prints each setting with the source that won (env, envfile:<path>, keychain, default, or " +
       "missing) and the OS keychain status (ok, disabled, or unavailable). Credential values are " +
-      "shown only as set or missing.",
+      "shown only as set or missing. Only .env in the working folder is read. When that file sets " +
+      "HUBSPOT_BASE_URL but the token comes from elsewhere, endpoint_error says why API commands refuse to run.",
   },
   parameters: { flags: { ...outputFlags } },
   async func(this: void, flags: OutputFlags) {

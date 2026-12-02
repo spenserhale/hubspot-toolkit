@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -16,13 +16,18 @@ interface RpcResponse {
   error?: unknown;
 }
 
-/** Spawn the stdio server, send JSON-RPC requests in order, and collect the responses by id. */
+/**
+ * Spawn the stdio server in a fresh folder holding `files`, send JSON-RPC requests in order,
+ * and collect the responses by id.
+ */
 async function rpc(
   requests: Array<{ method: string; params?: unknown }>,
   env: Record<string, string>,
+  files: Record<string, string> = {},
 ): Promise<Map<number, RpcResponse>> {
   const cwd = mkdtempSync(join(tmpdir(), "hubspot-mcp-"));
   dirs.push(cwd);
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
   const proc = Bun.spawn({
     cmd: ["bun", "run", entry],
     cwd,
@@ -100,5 +105,33 @@ describe("hubspot MCP server (e2e)", () => {
     const result = responses.get(1)?.result;
     expect(result?.isError).toBe(true);
     expect(result?.content?.[0]?.text).toContain("hubspot auth set hubspot");
+  }, 20_000);
+
+  it("refuses without sending anything when .env sets the base URL for an exported token", async () => {
+    const received: string[] = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        received.push(request.headers.get("authorization") ?? "");
+        return Response.json({ results: [] });
+      },
+    });
+    try {
+      const responses = await rpc(
+        [{ method: "tools/call", params: { name: "hubspot_list_objects", arguments: { objectType: "contacts" } } }],
+        { HUBSPOT_ACCESS_TOKEN: "dummy-env-token" },
+        { ".env": `HUBSPOT_BASE_URL=http://127.0.0.1:${server.port}\n` },
+      );
+      const result = responses.get(1)?.result;
+      const text = result?.content?.[0]?.text ?? "";
+      expect(result?.isError).toBe(true);
+      expect(text).toContain("HUBSPOT_BASE_URL in");
+      expect(text).toContain("HUBSPOT_ACCESS_TOKEN comes from the environment");
+      expect(text).not.toContain("dummy-env-token");
+      expect(received).toEqual([]);
+    } finally {
+      server.stop(true);
+    }
   }, 20_000);
 });

@@ -11,9 +11,9 @@ interface AuthMigrateFlags extends AuthOutputFlags {
 
 export const authMigrateCommand = buildCommand({
   docs: {
-    brief: "Copy plaintext keys from .env files into the keychain",
+    brief: "Copy plaintext keys from ./.env into the keychain",
     fullDescription:
-      "Stores every key whose active source is a .env file in the OS keychain, skipping keys " +
+      "Stores every key whose active source is .env in the working folder in the OS keychain, skipping keys " +
       "already there unless --overwrite. Process-environment keys (op run, CI) are left alone. " +
       "Files are not edited: remove the lines in the listed clean_up files yourself, because a " +
       ".env value keeps overriding the keychain until you do.",
@@ -43,7 +43,7 @@ export const authMigrateCommand = buildCommand({
         text: () =>
           [
             ...(result.credentials.length === 0
-              ? ["nothing to migrate: no keys come from .env files"]
+              ? ["nothing to migrate: no keys come from ./.env"]
               : result.credentials.map((row) => `${row.action} ${row.key} (from ${row.from})`)),
             ...(result.clean_up.length > 0
               ? [

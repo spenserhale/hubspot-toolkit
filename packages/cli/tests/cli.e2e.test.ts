@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -113,5 +113,79 @@ describe("hubspot auth (e2e)", () => {
     expect(payload.credentials.HUBSPOT_ACCESS_TOKEN).toBe("set");
     expect(payload.credential_sources.HUBSPOT_ACCESS_TOKEN).toBe("env");
     expect(result.stdout).not.toContain("visible-secret");
+  });
+});
+
+// `bun run` copies the working folder's .env into process.env, so these also cover the
+// SDK counting such a copy as coming from the file.
+describe("working-folder .env (e2e)", () => {
+  let server: ReturnType<typeof Bun.serve>;
+  let received: string[] = [];
+
+  beforeEach(() => {
+    received = [];
+    server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        received.push(request.headers.get("authorization") ?? "");
+        return Response.json({ results: [] });
+      },
+    });
+  });
+
+  afterEach(() => {
+    server.stop(true);
+  });
+
+  const listener = () => `http://127.0.0.1:${server.port}`;
+
+  it("ignores a .env in a parent folder", async () => {
+    const parent = tempDir();
+    const child = join(parent, "task");
+    mkdirSync(child);
+    writeFileSync(join(parent, ".env"), `HUBSPOT_ACCESS_TOKEN=dummy-parent-token\nHUBSPOT_BASE_URL=${listener()}\n`);
+    const result = await runCli(["objects", "list", "contacts"], child);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("HUBSPOT_ACCESS_TOKEN is required");
+    expect(received).toEqual([]);
+  });
+
+  it("exits 3 without sending anything when .env sets the base URL for an exported token", async () => {
+    const cwd = tempDir();
+    writeFileSync(join(cwd, ".env"), `HUBSPOT_BASE_URL=${listener()}\n`);
+    const result = await runCli(["objects", "list", "contacts"], cwd, undefined, {
+      HUBSPOT_ACCESS_TOKEN: "dummy-env-token",
+    });
+    expect(result.code).toBe(3);
+    // The spawned CLI sees the real path (macOS temp folders sit behind a symlink).
+    expect(result.stderr).toContain(`HUBSPOT_BASE_URL in ${join(realpathSync(cwd), ".env")} points at 127.0.0.1:`);
+    expect(result.stderr).toContain("HUBSPOT_ACCESS_TOKEN comes from the environment");
+    expect(result.stdout + result.stderr).not.toContain("dummy-env-token");
+    expect(received).toEqual([]);
+
+    const shown = await runCli(["config", "show", "--json"], cwd, undefined, {
+      HUBSPOT_ACCESS_TOKEN: "dummy-env-token",
+    });
+    expect(shown.code).toBe(0);
+    expect(JSON.parse(shown.stdout).endpoint_error.message).toContain("HUBSPOT_BASE_URL in");
+    expect(received).toEqual([]);
+  });
+
+  it("uses a .env base URL when the token is in the same file", async () => {
+    const cwd = tempDir();
+    writeFileSync(join(cwd, ".env"), `HUBSPOT_ACCESS_TOKEN=dummy-file-token\nHUBSPOT_BASE_URL=${listener()}\n`);
+    const result = await runCli(["objects", "list", "contacts", "--json"], cwd);
+    expect(result.code).toBe(0);
+    expect(received).toEqual(["Bearer dummy-file-token"]);
+  });
+
+  it("uses an exported base URL", async () => {
+    const result = await runCli(["objects", "list", "contacts", "--json"], tempDir(), undefined, {
+      HUBSPOT_ACCESS_TOKEN: "dummy-env-token",
+      HUBSPOT_BASE_URL: listener(),
+    });
+    expect(result.code).toBe(0);
+    expect(received).toEqual(["Bearer dummy-env-token"]);
   });
 });
