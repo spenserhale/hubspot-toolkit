@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Breaking:** `.env` is read only from the working folder. A `.env` in a parent folder is no longer read: run from the folder that holds it, export the variables, or move the token to the OS keychain with `hubspot auth set hubspot`.
 - **Breaking:** the standalone binary no longer lets Bun load `.env` files. The toolkit still reads the `HUBSPOT_*` keys from `./.env` itself. Other variables there, such as `HTTPS_PROXY`, and other files such as `.env.local` no longer affect the binary; export them instead.
-- **Breaking (SDK):** `loadConfig()` and `resolveConfig()` throw `HubspotConfigError` when the `HUBSPOT_BASE_URL` they would use comes from `./.env` but the token does not. Delete it from `.env`, move it to an exported variable, pass a `baseUrl` override, or put the token in the same `.env`. `loadConfigState()` and `resolveConfigState()` don't throw; they set `endpointConflict`.
+- **Breaking (SDK):** `loadConfig()` and `resolveConfig()` throw `HubspotConfigError` when the `HUBSPOT_BASE_URL` they would use comes from `./.env` but the token does not. Delete it from `.env` and unset any exported copy to use the default host, move it to an exported variable, pass a `baseUrl` override, or put the token in the same `.env`. `loadConfigState()` and `resolveConfigState()` don't throw; they set `endpointConflict`.
 - `--help`, error hints and docs recommend the OS keychain first, then `./.env`, then exported variables. Which source wins is unchanged: process env, then `./.env`, then the keychain.
 
 ### Added

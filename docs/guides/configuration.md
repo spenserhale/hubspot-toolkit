@@ -41,11 +41,11 @@ A `.env` file may only choose where credentials it supplies itself are sent. `HU
 
 If the token comes from the keychain, the environment or an SDK override instead, every command that calls the API exits `3` (MCP tools return an error) before sending anything. `config show` and the `auth` commands still run, and `config show` reports the reason as `endpoint_error`. The error names the setting, the file and where the token came from, never its value. To proceed, do one of these:
 
-- delete `HUBSPOT_BASE_URL` from the file to use `https://api.hubapi.com`;
+- to use `https://api.hubapi.com`, delete `HUBSPOT_BASE_URL` from the file, and unset it if it's also exported;
 - move it from the file to an exported variable (delete the line and export it);
 - put `HUBSPOT_ACCESS_TOKEN` in the same `.env`. If the token is also exported, unset it, because exported values win.
 
-An exported `HUBSPOT_BASE_URL`, or a `baseUrl` override passed to the SDK, wins over the file and is used as given. One exception applies when running from source with `bun run`: Bun copies `./.env` into the environment first, so an exported value equal to the one in the file can't be told apart from that copy and still counts as the file's. That is why the steps above say to delete the line when you export it. The standalone binary has no such copy, so it always uses an exported value as given.
+An exported `HUBSPOT_BASE_URL`, or a `baseUrl` override passed to the SDK, wins over the file and is used as given. One exception applies when running from source with `bun run`: Bun copies `./.env` into the environment first, so an exported value equal to the one in the file can't be told apart from that copy and still counts as the file's. That is why the steps above say to delete the line when you export it, and to unset the export as well to get the default host. The standalone binary has no such copy, so it always uses an exported value as given.
 
 ## What the standalone binary loads
 

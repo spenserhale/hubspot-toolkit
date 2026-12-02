@@ -75,7 +75,9 @@ fi
 
 # 3. With nothing copied from .env, the binary must use an exported base URL as given, even one
 #    equal to the file's (the SDK gets envFileAutoloaded: false). It then tries 127.0.0.1:9, which
-#    refuses the connection: any exit but 3, and no refusal message.
+#    refuses the connection: exit 1 with Bun's connection error. Bun 1.3 prints "Unable to
+#    connect", later versions add ECONNREFUSED. If a Bun upgrade changes the wording, this check
+#    fails and the pattern needs updating; it never passes on an unrelated error.
 three="$root/three"
 mkdir "$three"
 plant_bunfig "$three"
@@ -83,10 +85,11 @@ printf 'HUBSPOT_BASE_URL=http://127.0.0.1:9\n' > "$three/.env"
 code=0
 run_in "$three" HUBSPOT_BASE_URL=http://127.0.0.1:9 HUBSPOT_ACCESS_TOKEN=dummy-exported-token -- \
   objects list contacts > "$root/three.out" 2>&1 || code=$?
-if [ "$code" -ne 3 ] && ! grep -q 'HUBSPOT_BASE_URL in' "$root/three.out"; then
+if [ "$code" -eq 1 ] && grep -Eq 'Unable to connect|ECONNREFUSED|ConnectionRefused' "$root/three.out" &&
+  ! grep -q 'HUBSPOT_BASE_URL in' "$root/three.out"; then
   echo "ok: an exported base URL was used as given"
 else
-  echo "FAIL: expected the exported base URL to be used as given, got exit $code"
+  echo "FAIL: expected exit 1 from a refused connection to the exported base URL, got exit $code"
   sed 's/^/  /' "$root/three.out"
   fail=1
 fi

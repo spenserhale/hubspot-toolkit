@@ -294,8 +294,9 @@ const SOURCE_NAMES: Record<string, string> = {
 
 /**
  * What was refused and how to proceed. Names sources and keys, never values. Every remedy
- * clears the conflict: an exported value equal to the file's can still count as the file's
- * (see envFileAutoloaded), so the hint says to delete the line rather than only export it.
+ * clears the conflict and does what it says: an exported value equal to the file's can still
+ * count as the file's (see envFileAutoloaded), so the hint says to delete the line rather than
+ * only export it, and reaching the default host also means unsetting such an export.
  */
 function endpointConflictError(conflict: EndpointConflict): HubspotConfigError {
   const { setting, file, credential, credentialSource } = conflict;
@@ -311,8 +312,9 @@ function endpointConflictError(conflict: EndpointConflict): HubspotConfigError {
       "A .env file can only redirect credentials it supplies itself",
     {
       hint:
-        `Delete ${setting} from ${file} to use ${DEFAULT_BASE_URL}, or move it from the file to an ` +
-        `exported variable. Or ${sameSource}.`,
+        `To use ${DEFAULT_BASE_URL}, delete ${setting} from ${file} and unset any exported ` +
+        `${setting}. To keep ${conflict.host}, move ${setting} from the file to an exported ` +
+        `variable, or ${sameSource}.`,
     },
   );
 }

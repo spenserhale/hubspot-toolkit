@@ -108,8 +108,12 @@ describe(".env in the working folder", () => {
     const error = await refusal({ cwd, env: { HUBSPOT_ACCESS_TOKEN: "dummy-env-token" }, secretStore: null });
     expect(error.message).toContain(`HUBSPOT_BASE_URL in ${envFile} points at 127.0.0.1:${server.port}`);
     expect(error.message).toContain("HUBSPOT_ACCESS_TOKEN comes from the environment");
-    expect(error.hint).toContain(`Delete HUBSPOT_BASE_URL from ${envFile}`);
-    expect(error.hint).toContain("move it from the file to an exported variable");
+    expect(error.hint).toContain(
+      `To use https://api.hubapi.com, delete HUBSPOT_BASE_URL from ${envFile} and unset any exported HUBSPOT_BASE_URL`,
+    );
+    expect(error.hint).toContain(
+      `To keep 127.0.0.1:${server.port}, move HUBSPOT_BASE_URL from the file to an exported variable`,
+    );
     expect(error.hint).toContain(`put HUBSPOT_ACCESS_TOKEN in ${envFile} and unset the exported one`);
     expect(`${error.message} ${error.hint}`).not.toContain("dummy-env-token");
     expect(received).toEqual([]);
@@ -151,6 +155,24 @@ describe(".env in the working folder", () => {
     writeFileSync(envFile, "\n");
     await listContacts(options);
     expect(received).toEqual(["Bearer dummy-keychain-token"]);
+  });
+
+  it("reaches the default host only once an equal export is unset too, as the hint says", async () => {
+    const cwd = tempDir();
+    const envFile = join(cwd, ".env");
+    writeFileSync(envFile, `HUBSPOT_BASE_URL=${listener()}\n`);
+    const keychain = keychainWith("dummy-keychain-token");
+    await refusal({ cwd, env: { HUBSPOT_BASE_URL: listener() }, secretStore: keychain });
+
+    // Deleting only the line leaves the exported value in use.
+    writeFileSync(envFile, "\n");
+    const exported = await loadConfigState({ cwd, env: { HUBSPOT_BASE_URL: listener() }, secretStore: keychain });
+    expect(exported.baseUrl).toBe(listener());
+
+    const unset = await loadConfigState({ cwd, env: {}, secretStore: keychain });
+    expect(unset.baseUrl).toBe("https://api.hubapi.com");
+    expect(unset.sources["baseUrl"]).toBe("default");
+    expect(unset.endpointConflict).toBeUndefined();
   });
 
   describe("with envFileAutoloaded: false (the standalone binary)", () => {
@@ -269,7 +291,7 @@ describe(".env in the working folder", () => {
     });
     const redacted = redactedConfig(state);
     expect(redacted.endpoint_error?.message).toContain(`HUBSPOT_BASE_URL in ${envFile}`);
-    expect(redacted.endpoint_error?.hint).toContain(`Delete HUBSPOT_BASE_URL from ${envFile}`);
+    expect(redacted.endpoint_error?.hint).toContain(`delete HUBSPOT_BASE_URL from ${envFile}`);
     expect(JSON.stringify(redacted)).not.toContain("dummy-keychain-token");
 
     const fine = await loadConfigState({ cwd: tempDir(), env: {}, secretStore: keychainWith("dummy-keychain-token") });
