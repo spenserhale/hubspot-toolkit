@@ -47,10 +47,17 @@ jobs:
         run: |
           bun build ./src/bin.ts \
             --compile \
+            --no-compile-autoload-bunfig \
+            --no-compile-autoload-dotenv \
             --minify \
             --sourcemap \
             --target=${{ matrix.target }} \
             --outfile ./dist/${{ matrix.asset }}
+
+      # Only the x64 Linux binary can run on this runner. The check needs no network or credentials.
+      - name: Check the binary ignores a hostile working folder
+        if: matrix.target == 'bun-linux-x64'
+        run: sh scripts/check-binary-isolation.sh packages/cli/dist/${{ matrix.asset }}
 
       - name: Generate checksum
         working-directory: packages/cli/dist

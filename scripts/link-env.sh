@@ -1,5 +1,6 @@
 #!/usr/bin/env sh
-# Symlink packages/*/.env -> ../../.env so bun finds it regardless of cwd.
+# Symlink packages/*/.env -> ../../.env so the root .env is found when a script runs in a
+# package folder (bun run --filter does). The toolkit reads .env only from the working folder.
 # Idempotent; runs as a postinstall hook.
 
 set -eu

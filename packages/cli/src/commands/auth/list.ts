@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { bunSecretStore, loadConfigState } from "@hubspot-toolkit/sdk";
+import { cliConfigOptions } from "../../config-options.js";
 import { handleError } from "../../handle-error.js";
 import { csvCell, listCredentials } from "../../lib/auth.js";
 import { authOutputFlags, emit, type AuthOutputFlags } from "./shared.js";
@@ -16,7 +17,7 @@ export const authListCommand = buildCommand({
   async func(this: void, flags: AuthOutputFlags) {
     try {
       const store = bunSecretStore();
-      const config = await loadConfigState({ secretStore: store });
+      const config = await loadConfigState({ ...cliConfigOptions(), secretStore: store });
       const result = await listCredentials(store, config);
       emit(result, flags, {
         text: () =>

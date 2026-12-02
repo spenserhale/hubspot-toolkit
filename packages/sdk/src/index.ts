@@ -15,6 +15,7 @@ export type {
   LoadConfigOptions,
   KeychainState,
   RedactedConfig,
+  EndpointConflict,
   Env,
 } from "./config.js";
 export {

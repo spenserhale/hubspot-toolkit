@@ -94,6 +94,6 @@ const routes = buildRouteMap({
 export const app = buildApplication(routes, {
   name: "hubspot",
   versionInfo: {
-    currentVersion: "0.2.0",
+    currentVersion: "0.3.0",
   },
 });

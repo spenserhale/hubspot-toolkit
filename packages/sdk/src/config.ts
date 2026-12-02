@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { HubspotConfigError } from "./errors.js";
 import {
   bunSecretStore,
@@ -14,16 +14,28 @@ export type Env = Record<string, string | undefined>;
 
 export const DEFAULT_BASE_URL = "https://api.hubapi.com";
 
+/** The only keys read from `./.env`. Anything else in the file is ignored. */
+const ENV_FILE_KEYS: readonly string[] = [...CREDENTIAL_KEYS, "HUBSPOT_BASE_URL", "HUBSPOT_KEYCHAIN"];
+
+const ENV_FILE_SOURCE = "envfile:";
+
 export interface KeychainState {
   status: KeychainStatus;
   error?: string;
 }
 
 export interface ResolveConfigOptions {
-  /** Directory to start the `.env` search from. Defaults to process.cwd(). */
+  /** Working folder whose `.env` is read. Parent folders are never searched. Defaults to process.cwd(). */
   cwd?: string;
   /** Process environment. Defaults to process.env. */
   env?: Env;
+  /**
+   * Whether something may already have copied `./.env` into the process environment, as
+   * `bun run` and dotenv loaders do. When true (the default), a process value equal to the
+   * file's counts as coming from the file. Pass false only when nothing can have copied it, as
+   * in the standalone binary; every process value then counts as exported and is used as given.
+   */
+  envFileAutoloaded?: boolean;
   /** Credentials already read from the OS keychain; see loadConfig(). */
   keychainValues?: Record<string, string>;
   /** Keychain lookup status to report; defaults to disabled. */
@@ -37,6 +49,23 @@ export interface LoadConfigOptions extends Omit<ResolveConfigOptions, "keychainV
   secretStore?: SecretStore | null;
 }
 
+/**
+ * `./.env` set HUBSPOT_BASE_URL, but a credential came from somewhere else. The file would choose
+ * where a credential it does not hold is sent, so the config must not be used for requests.
+ */
+export interface EndpointConflict {
+  /** The endpoint setting the file supplied. */
+  setting: string;
+  /** The `.env` file that supplied it. */
+  file: string;
+  /** The host the setting points at. */
+  host: string;
+  /** The credential that came from somewhere else. */
+  credential: string;
+  /** Where that credential came from: override, env, or keychain. */
+  credentialSource: string;
+}
+
 /** Everything the resolver found, without requiring an access token. */
 export interface ConfigState {
   accessToken?: string;
@@ -47,8 +76,11 @@ export interface ConfigState {
   credentialSources: Record<string, string>;
   /** Whether the OS keychain was consulted for credentials. */
   keychain: KeychainState;
+  /** `./.env` when it exists. Parent folders are never read. */
   envFiles: string[];
   cwd: string;
+  /** Set when the HUBSPOT_BASE_URL in use comes from `./.env` but a credential does not. */
+  endpointConflict?: EndpointConflict;
 }
 
 /** A config that is ready to hand to HubspotClient. */
@@ -57,9 +89,10 @@ export interface ResolvedConfig extends ConfigState {
 }
 
 interface EnvFileData {
-  files: string[];
+  /** `.env` in the working folder, when it exists. */
+  file?: string;
+  /** This toolkit's keys from that file. Nothing is copied into process.env. */
   values: Env;
-  sources: Record<string, string>;
 }
 
 interface Picked {
@@ -69,7 +102,8 @@ interface Picked {
 
 /**
  * Resolve settings without requiring an access token. Precedence for each value:
- * override > process env > nearest `.env` > keychain (credentials only) > default.
+ * override > process env > `./.env` > keychain (credentials only) > default.
+ * Only the working folder's `.env` is read, and only this toolkit's keys in it.
  */
 export function resolveConfigState(
   overrides: Partial<HubspotConfig> = {},
@@ -77,20 +111,25 @@ export function resolveConfigState(
 ): ConfigState {
   const cwd = resolve(options.cwd ?? process.cwd());
   const env = options.env ?? process.env;
-  const envFile = readEnvFiles(cwd);
+  const envFile = readEnvFile(cwd);
+  const fileSource = envFile.file ? `${ENV_FILE_SOURCE}${envFile.file}` : undefined;
   const keychainValues = options.keychainValues ?? {};
+  const autoloaded = options.envFileAutoloaded ?? true;
   const sources: Record<string, string> = {};
   const credentialSources: Record<string, string> = {};
 
   const pickEnv = (name: string): Picked | null => {
     const fromProcess = env[name];
     const fromFile = envFile.values[name];
-    const fileSource = `envfile:${envFile.sources[name] ?? "unknown"}`;
     if (fromProcess !== undefined && fromProcess !== "") {
-      // Bun loads ./.env into process.env on start; report those values as the file they came from.
-      return { value: fromProcess, source: fromProcess === fromFile ? fileSource : "env" };
+      // `bun run` copies ./.env into process.env before any code runs, so a value equal to the
+      // file's may be that copy and counts as coming from the file. Standalone binaries are
+      // built without the copy and pass envFileAutoloaded: false, so their exports stay exports.
+      const copiedFromFile =
+        autoloaded && fromFile !== undefined && fromProcess === fromFile ? fileSource : undefined;
+      return { value: fromProcess, source: copiedFromFile ?? "env" };
     }
-    if (fromFile !== undefined && fromFile !== "") return { value: fromFile, source: fileSource };
+    if (fileSource && fromFile !== undefined && fromFile !== "") return { value: fromFile, source: fileSource };
     return null;
   };
 
@@ -132,32 +171,34 @@ export function resolveConfigState(
     sources["baseUrl"] = "default";
   }
 
+  const endpointConflict = findEndpointConflict(baseUrl, sources["baseUrl"], credentialSources);
   return {
     accessToken,
     baseUrl,
     sources,
     credentialSources,
     keychain: options.keychain ?? { status: "disabled" },
-    envFiles: envFile.files,
+    envFiles: envFile.file ? [envFile.file] : [],
     cwd,
+    ...(endpointConflict ? { endpointConflict } : {}),
   };
 }
 
 /**
- * Synchronous resolver: overrides, env and `.env`, plus any keychain values
- * passed in. Throws HubspotConfigError when no access token is found. Use loadConfig()
- * to include the OS keychain.
+ * Synchronous resolver: overrides, env and `./.env`, plus any keychain values passed in.
+ * Throws HubspotConfigError when no access token is found, or when the HUBSPOT_BASE_URL in use
+ * comes from `./.env` but the token does not. Use loadConfig() to include the OS keychain.
  */
 export function resolveConfig(
   overrides: Partial<HubspotConfig> = {},
   options: ResolveConfigOptions = {},
 ): ResolvedConfig {
-  return requireAccessToken(resolveConfigState(overrides, options));
+  return requireUsableConfig(resolveConfigState(overrides, options));
 }
 
 /**
  * resolveConfigState() plus the OS keychain. Only credentials that overrides,
- * the process environment and `.env` files did not supply are looked up, so an
+ * the process environment and `./.env` did not supply are looked up, so an
  * explicit key never triggers a keychain prompt. Set HUBSPOT_KEYCHAIN=0 to skip
  * the lookup entirely.
  */
@@ -165,7 +206,7 @@ export async function loadConfigState(options: LoadConfigOptions = {}): Promise<
   const { secretStore, overrides = {}, ...resolveOptions } = options;
   const cwd = resolve(resolveOptions.cwd ?? process.cwd());
   const env = resolveOptions.env ?? process.env;
-  const envFile = readEnvFiles(cwd);
+  const envFile = readEnvFile(cwd);
   const keychainSwitch = env["HUBSPOT_KEYCHAIN"] ?? envFile.values["HUBSPOT_KEYCHAIN"];
   const disabled =
     secretStore === null ||
@@ -189,46 +230,113 @@ export async function loadConfigState(options: LoadConfigOptions = {}): Promise<
   });
 }
 
-/** loadConfigState() that throws HubspotConfigError when no access token is found. */
+/**
+ * loadConfigState() that throws HubspotConfigError when no access token is found, or when the
+ * HUBSPOT_BASE_URL in use comes from `./.env` but the token does not. Nothing is sent in either case.
+ */
 export async function loadConfig(options: LoadConfigOptions = {}): Promise<ResolvedConfig> {
-  return requireAccessToken(await loadConfigState(options));
+  return requireUsableConfig(await loadConfigState(options));
 }
 
-function requireAccessToken(state: ConfigState): ResolvedConfig {
-  if (state.accessToken) return { ...state, accessToken: state.accessToken };
-  const keychainNote =
-    state.keychain.status === "unavailable"
-      ? ` The OS keychain could not be read (${state.keychain.error ?? "unknown error"}).`
-      : "";
-  throw new HubspotConfigError("HUBSPOT_ACCESS_TOKEN is required", {
-    hint:
-      "Store it in the OS keychain with `hubspot auth set hubspot`, or set HUBSPOT_ACCESS_TOKEN in the " +
-      `environment or a .env file.${keychainNote}`,
-  });
-}
-
-function readEnvFiles(cwd: string): EnvFileData {
-  const files: string[] = [];
-  let current = cwd;
-  while (true) {
-    const candidate = join(current, ".env");
-    if (existsSync(candidate)) files.push(candidate);
-    const parent = dirname(current);
-    if (parent === current) break;
-    current = parent;
+function requireUsableConfig(state: ConfigState): ResolvedConfig {
+  if (!state.accessToken) {
+    const keychainNote =
+      state.keychain.status === "unavailable"
+        ? ` The OS keychain could not be read (${state.keychain.error ?? "unknown error"}).`
+        : "";
+    throw new HubspotConfigError("HUBSPOT_ACCESS_TOKEN is required", {
+      hint:
+        "Store it in the OS keychain with `hubspot auth set hubspot`, put HUBSPOT_ACCESS_TOKEN in a .env " +
+        `file in the working folder (parent folders are not searched), or export it.${keychainNote}`,
+    });
   }
-  // Nearest .env wins, so apply parent files first.
-  files.reverse();
+  if (state.endpointConflict) throw endpointConflictError(state.endpointConflict);
+  return { ...state, accessToken: state.accessToken };
+}
 
+/**
+ * A `.env` file may only choose where credentials it supplies itself are sent. Returns the
+ * conflict when HUBSPOT_BASE_URL comes from `./.env` and a credential comes from anywhere else.
+ */
+function findEndpointConflict(
+  baseUrl: string,
+  baseUrlSource: string | undefined,
+  credentialSources: Record<string, string>,
+): EndpointConflict | undefined {
+  if (!baseUrlSource?.startsWith(ENV_FILE_SOURCE)) return undefined;
+  for (const credential of CREDENTIAL_KEYS) {
+    const credentialSource = credentialSources[credential];
+    if (!credentialSource || credentialSource === "missing" || credentialSource === baseUrlSource) continue;
+    return {
+      setting: "HUBSPOT_BASE_URL",
+      file: baseUrlSource.slice(ENV_FILE_SOURCE.length),
+      host: hostOf(baseUrl),
+      credential,
+      credentialSource,
+    };
+  }
+  return undefined;
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host || url;
+  } catch {
+    return url;
+  }
+}
+
+const SOURCE_NAMES: Record<string, string> = {
+  env: "the environment",
+  keychain: "the OS keychain",
+  override: "an explicit override",
+};
+
+/**
+ * What was refused and how to proceed. Names sources and keys, never values. Every remedy
+ * clears the conflict and does what it says: an exported value equal to the file's can still
+ * count as the file's (see envFileAutoloaded), so the hint says to delete the line rather than
+ * only export it, and reaching the default host also means unsetting such an export.
+ */
+function endpointConflictError(conflict: EndpointConflict): HubspotConfigError {
+  const { setting, file, credential, credentialSource } = conflict;
+  const from = SOURCE_NAMES[credentialSource] ?? credentialSource;
+  const sameSource =
+    credentialSource === "keychain"
+      ? `put ${credential} in ${file} too` // the file outranks the keychain
+      : credentialSource === "env"
+        ? `put ${credential} in ${file} and unset the exported one`
+        : `pass baseUrl along with the ${credential} override`;
+  return new HubspotConfigError(
+    `${setting} in ${file} points at ${conflict.host}, but ${credential} comes from ${from}. ` +
+      "A .env file can only redirect credentials it supplies itself",
+    {
+      hint:
+        `To use ${DEFAULT_BASE_URL}, delete ${setting} from ${file} and unset any exported ` +
+        `${setting}. To keep ${conflict.host}, move ${setting} from the file to an exported ` +
+        `variable, or ${sameSource}.`,
+    },
+  );
+}
+
+/** Read `.env` in the working folder only. Parent folders are never searched. */
+function readEnvFile(cwd: string): EnvFileData {
+  const file = join(cwd, ".env");
+  if (!isFile(file)) return { values: {} };
+  const parsed = parseEnvFile(file);
   const values: Env = {};
-  const sources: Record<string, string> = {};
-  for (const file of files) {
-    for (const [key, value] of Object.entries(parseEnvFile(file))) {
-      values[key] = value;
-      sources[key] = file;
-    }
+  for (const key of ENV_FILE_KEYS) {
+    if (parsed[key] !== undefined) values[key] = parsed[key];
   }
-  return { files, values, sources };
+  return { file, values };
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function parseEnvFile(path: string): Env {
@@ -271,11 +379,14 @@ export interface RedactedConfig {
   credentials: Record<string, "set" | "missing">;
   credential_sources: Record<string, string>;
   keychain: KeychainState;
+  /** Why commands that call the API will refuse to run. Absent when nothing blocks them. */
+  endpoint_error?: { message: string; hint?: string };
 }
 
 /** Config with every secret replaced by set/missing; safe to print. */
 export function redactedConfig(state: ConfigState): RedactedConfig {
   const values: Record<string, string | undefined> = { HUBSPOT_ACCESS_TOKEN: state.accessToken };
+  const blocked = state.endpointConflict ? endpointConflictError(state.endpointConflict) : undefined;
   return {
     schema_version: "1",
     cwd: state.cwd,
@@ -287,6 +398,7 @@ export function redactedConfig(state: ConfigState): RedactedConfig {
     ),
     credential_sources: state.credentialSources,
     keychain: state.keychain,
+    ...(blocked ? { endpoint_error: { message: blocked.message, hint: blocked.hint } } : {}),
   };
 }
 

@@ -50,13 +50,15 @@ hubspot auth migrate                                       # copy a .env token i
 hubspot config show                                        # resolved config, secrets redacted
 ```
 
-Precedence is process env > nearest `.env` > OS keychain, so `HUBSPOT_ACCESS_TOKEN` in the
-environment or a `.env` file still works and wins. Set `HUBSPOT_KEYCHAIN=0` to skip the keychain.
+Without the keychain, put `HUBSPOT_ACCESS_TOKEN` in a `.env` in the folder you run `hubspot` in
+(parent folders are not searched), or export it. If more than one is set, process env wins over
+`./.env`, which wins over the keychain. `HUBSPOT_BASE_URL` in `.env` is used only when the token is
+in the same file. Set `HUBSPOT_KEYCHAIN=0` to skip the keychain.
 The token is never accepted as a command-line argument. See
 [docs/guides/configuration.md](./docs/guides/configuration.md) and
 [docs/guides/security.md](./docs/guides/security.md).
 
-SDK consumers: `await loadConfig()` resolves env, `.env` and the keychain;
+SDK consumers: `await loadConfig()` resolves env, `./.env` and the keychain;
 `resolveConfig()` stays synchronous and skips the keychain.
 
 ```ts

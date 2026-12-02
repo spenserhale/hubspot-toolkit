@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { bunSecretStore, loadConfigState, HubspotValidationError } from "@hubspot-toolkit/sdk";
+import { cliConfigOptions } from "../../config-options.js";
 import { handleError } from "../../handle-error.js";
 import { parseResource, selectCredentialKeys, setCredentials } from "../../lib/auth.js";
 import { promptHidden, readAllStdin, stdinIsInteractive } from "../../lib/prompt.js";
@@ -25,8 +26,8 @@ export const authSetCommand = buildCommand({
       "Saves the key under keychain service `hubspot-toolkit`, named by its env var (HUBSPOT_ACCESS_TOKEN). " +
       "On a terminal it prompts with hidden input. For scripts and agents, pipe the value with " +
       "--stdin (one key per call). The key is never accepted as an argument, so it stays out of " +
-      "shell history and process listings. Env vars and .env files still take precedence over " +
-      "the keychain; the output flags a stored key that one of them shadows.",
+      "shell history and process listings. Exported variables and .env in the working folder still " +
+      "take precedence over the keychain; the output flags a stored key that one of them shadows.",
   },
   parameters: {
     positional: resourcePositional,
@@ -65,7 +66,7 @@ export const authSetCommand = buildCommand({
         readValue = (key) => promptHidden(`${key}: `);
       }
 
-      const config = await loadConfigState({ secretStore: null });
+      const config = await loadConfigState({ ...cliConfigOptions(), secretStore: null });
       const result = await setCredentials({
         resource,
         keys,
