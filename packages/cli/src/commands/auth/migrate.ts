@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { bunSecretStore, loadConfigState } from "@hubspot-toolkit/sdk";
+import { cliConfigOptions } from "../../config-options.js";
 import { handleError } from "../../handle-error.js";
 import { migrateCredentials } from "../../lib/auth.js";
 import { authOutputFlags, dryRunFlag, emit, type AuthOutputFlags } from "./shared.js";
@@ -32,7 +33,7 @@ export const authMigrateCommand = buildCommand({
   async func(this: void, flags: AuthMigrateFlags) {
     try {
       const store = bunSecretStore();
-      const config = await loadConfigState({ secretStore: store });
+      const config = await loadConfigState({ ...cliConfigOptions(), secretStore: store });
       const result = await migrateCredentials({
         store,
         config,

@@ -9,7 +9,7 @@ export function registerConfigTools(server: FastMCP): void {
     description:
       "Show whether the HubSpot access token is configured, which source supplied it (env, envfile:<path>, " +
       "keychain, or missing), and the OS keychain status. Never returns secret values. endpoint_error " +
-      "explains why API tools refuse to run when .env sets HUBSPOT_BASE_URL for a token it does not hold. " +
+      "explains why API tools refuse to run when the HUBSPOT_BASE_URL in use comes from .env but the token does not. " +
       "Store a key with `hubspot auth set hubspot` in a terminal; this server cannot write secrets.",
     parameters: z.object({
       format: z.enum(["toon", "json"]).default("toon").describe("Output format"),

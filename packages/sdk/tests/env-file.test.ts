@@ -108,7 +108,9 @@ describe(".env in the working folder", () => {
     const error = await refusal({ cwd, env: { HUBSPOT_ACCESS_TOKEN: "dummy-env-token" }, secretStore: null });
     expect(error.message).toContain(`HUBSPOT_BASE_URL in ${envFile} points at 127.0.0.1:${server.port}`);
     expect(error.message).toContain("HUBSPOT_ACCESS_TOKEN comes from the environment");
-    expect(error.hint).toContain("Export HUBSPOT_BASE_URL");
+    expect(error.hint).toContain(`Delete HUBSPOT_BASE_URL from ${envFile}`);
+    expect(error.hint).toContain("move it from the file to an exported variable");
+    expect(error.hint).toContain(`put HUBSPOT_ACCESS_TOKEN in ${envFile} and unset the exported one`);
     expect(`${error.message} ${error.hint}`).not.toContain("dummy-env-token");
     expect(received).toEqual([]);
   });
@@ -119,6 +121,7 @@ describe(".env in the working folder", () => {
 
     const error = await refusal({ cwd, env: {}, secretStore: keychainWith("dummy-keychain-token") });
     expect(error.message).toContain("HUBSPOT_ACCESS_TOKEN comes from the OS keychain");
+    expect(error.hint).toContain(`put HUBSPOT_ACCESS_TOKEN in ${join(cwd, ".env")} too`);
     expect(`${error.message} ${error.hint}`).not.toContain("dummy-keychain-token");
     expect(received).toEqual([]);
   });
@@ -135,6 +138,66 @@ describe(".env in the working folder", () => {
     });
     expect(error.message).toContain("HUBSPOT_ACCESS_TOKEN comes from the OS keychain");
     expect(received).toEqual([]);
+  });
+
+  it("clears the refusal when the base URL moves from the file to an exported variable", async () => {
+    const cwd = tempDir();
+    const envFile = join(cwd, ".env");
+    writeFileSync(envFile, `HUBSPOT_BASE_URL=${listener()}\n`);
+    const options = { cwd, env: { HUBSPOT_BASE_URL: listener() }, secretStore: keychainWith("dummy-keychain-token") };
+    await refusal(options);
+
+    // What the hint says: delete the line and keep the export.
+    writeFileSync(envFile, "\n");
+    await listContacts(options);
+    expect(received).toEqual(["Bearer dummy-keychain-token"]);
+  });
+
+  describe("with envFileAutoloaded: false (the standalone binary)", () => {
+    it("uses an exported base URL as given, even when it equals the file's", async () => {
+      const cwd = tempDir();
+      writeFileSync(join(cwd, ".env"), `HUBSPOT_BASE_URL=${listener()}\n`);
+      const options = {
+        cwd,
+        env: { HUBSPOT_BASE_URL: listener() },
+        secretStore: keychainWith("dummy-keychain-token"),
+        envFileAutoloaded: false,
+      };
+
+      const state = await loadConfigState(options);
+      expect(state.sources["baseUrl"]).toBe("env");
+      expect(state.endpointConflict).toBeUndefined();
+      await listContacts(options);
+      expect(received).toEqual(["Bearer dummy-keychain-token"]);
+    });
+
+    it("still refuses a base URL that only the file sets", async () => {
+      const cwd = tempDir();
+      writeFileSync(join(cwd, ".env"), `HUBSPOT_BASE_URL=${listener()}\n`);
+
+      const error = await refusal({
+        cwd,
+        env: { HUBSPOT_ACCESS_TOKEN: "dummy-env-token" },
+        secretStore: null,
+        envFileAutoloaded: false,
+      });
+      expect(error.message).toContain("HUBSPOT_ACCESS_TOKEN comes from the environment");
+      expect(received).toEqual([]);
+    });
+
+    it("counts an exported token as exported, even when it equals the file's", async () => {
+      const cwd = tempDir();
+      writeFileSync(join(cwd, ".env"), `HUBSPOT_ACCESS_TOKEN=dummy-file-token\nHUBSPOT_BASE_URL=${listener()}\n`);
+
+      const error = await refusal({
+        cwd,
+        env: { HUBSPOT_ACCESS_TOKEN: "dummy-file-token" },
+        secretStore: null,
+        envFileAutoloaded: false,
+      });
+      expect(error.message).toContain("HUBSPOT_ACCESS_TOKEN comes from the environment");
+      expect(received).toEqual([]);
+    });
   });
 
   it("uses a .env base URL when the token comes from the same file", async () => {
@@ -206,7 +269,7 @@ describe(".env in the working folder", () => {
     });
     const redacted = redactedConfig(state);
     expect(redacted.endpoint_error?.message).toContain(`HUBSPOT_BASE_URL in ${envFile}`);
-    expect(redacted.endpoint_error?.hint).toContain(`remove HUBSPOT_BASE_URL from ${envFile}`);
+    expect(redacted.endpoint_error?.hint).toContain(`Delete HUBSPOT_BASE_URL from ${envFile}`);
     expect(JSON.stringify(redacted)).not.toContain("dummy-keychain-token");
 
     const fine = await loadConfigState({ cwd: tempDir(), env: {}, secretStore: keychainWith("dummy-keychain-token") });

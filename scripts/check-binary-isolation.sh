@@ -73,14 +73,32 @@ else
   fail=1
 fi
 
-# 3. The bunfig.toml preload must not have run in either folder.
-for dir in "$one" "$two"; do
+# 3. With nothing copied from .env, the binary must use an exported base URL as given, even one
+#    equal to the file's (the SDK gets envFileAutoloaded: false). It then tries 127.0.0.1:9, which
+#    refuses the connection: any exit but 3, and no refusal message.
+three="$root/three"
+mkdir "$three"
+plant_bunfig "$three"
+printf 'HUBSPOT_BASE_URL=http://127.0.0.1:9\n' > "$three/.env"
+code=0
+run_in "$three" HUBSPOT_BASE_URL=http://127.0.0.1:9 HUBSPOT_ACCESS_TOKEN=dummy-exported-token -- \
+  objects list contacts > "$root/three.out" 2>&1 || code=$?
+if [ "$code" -ne 3 ] && ! grep -q 'HUBSPOT_BASE_URL in' "$root/three.out"; then
+  echo "ok: an exported base URL was used as given"
+else
+  echo "FAIL: expected the exported base URL to be used as given, got exit $code"
+  sed 's/^/  /' "$root/three.out"
+  fail=1
+fi
+
+# 4. The bunfig.toml preload must not have run in any folder.
+for dir in "$one" "$two" "$three"; do
   if [ -e "$dir/preload-ran" ]; then
     echo "FAIL: the bunfig.toml preload ran in $dir"
     fail=1
   fi
 done
-if [ ! -e "$one/preload-ran" ] && [ ! -e "$two/preload-ran" ]; then
+if [ ! -e "$one/preload-ran" ] && [ ! -e "$two/preload-ran" ] && [ ! -e "$three/preload-ran" ]; then
   echo "ok: the bunfig.toml preload did not run"
 fi
 

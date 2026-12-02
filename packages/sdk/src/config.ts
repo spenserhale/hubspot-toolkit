@@ -29,6 +29,13 @@ export interface ResolveConfigOptions {
   cwd?: string;
   /** Process environment. Defaults to process.env. */
   env?: Env;
+  /**
+   * Whether something may already have copied `./.env` into the process environment, as
+   * `bun run` and dotenv loaders do. When true (the default), a process value equal to the
+   * file's counts as coming from the file. Pass false only when nothing can have copied it, as
+   * in the standalone binary; every process value then counts as exported and is used as given.
+   */
+  envFileAutoloaded?: boolean;
   /** Credentials already read from the OS keychain; see loadConfig(). */
   keychainValues?: Record<string, string>;
   /** Keychain lookup status to report; defaults to disabled. */
@@ -72,7 +79,7 @@ export interface ConfigState {
   /** `./.env` when it exists. Parent folders are never read. */
   envFiles: string[];
   cwd: string;
-  /** Set when `./.env` points a credential it does not supply at its own HUBSPOT_BASE_URL. */
+  /** Set when the HUBSPOT_BASE_URL in use comes from `./.env` but a credential does not. */
   endpointConflict?: EndpointConflict;
 }
 
@@ -107,6 +114,7 @@ export function resolveConfigState(
   const envFile = readEnvFile(cwd);
   const fileSource = envFile.file ? `${ENV_FILE_SOURCE}${envFile.file}` : undefined;
   const keychainValues = options.keychainValues ?? {};
+  const autoloaded = options.envFileAutoloaded ?? true;
   const sources: Record<string, string> = {};
   const credentialSources: Record<string, string> = {};
 
@@ -115,8 +123,10 @@ export function resolveConfigState(
     const fromFile = envFile.values[name];
     if (fromProcess !== undefined && fromProcess !== "") {
       // `bun run` copies ./.env into process.env before any code runs, so a value equal to the
-      // file's counts as coming from the file. Standalone binaries are built without that copy.
-      const copiedFromFile = fromFile !== undefined && fromProcess === fromFile ? fileSource : undefined;
+      // file's may be that copy and counts as coming from the file. Standalone binaries are
+      // built without the copy and pass envFileAutoloaded: false, so their exports stay exports.
+      const copiedFromFile =
+        autoloaded && fromFile !== undefined && fromProcess === fromFile ? fileSource : undefined;
       return { value: fromProcess, source: copiedFromFile ?? "env" };
     }
     if (fileSource && fromFile !== undefined && fromFile !== "") return { value: fromFile, source: fileSource };
@@ -176,8 +186,8 @@ export function resolveConfigState(
 
 /**
  * Synchronous resolver: overrides, env and `./.env`, plus any keychain values passed in.
- * Throws HubspotConfigError when no access token is found, or when `./.env` sets
- * HUBSPOT_BASE_URL for a token it does not supply. Use loadConfig() to include the OS keychain.
+ * Throws HubspotConfigError when no access token is found, or when the HUBSPOT_BASE_URL in use
+ * comes from `./.env` but the token does not. Use loadConfig() to include the OS keychain.
  */
 export function resolveConfig(
   overrides: Partial<HubspotConfig> = {},
@@ -221,8 +231,8 @@ export async function loadConfigState(options: LoadConfigOptions = {}): Promise<
 }
 
 /**
- * loadConfigState() that throws HubspotConfigError when no access token is found, or when
- * `./.env` sets HUBSPOT_BASE_URL for a token it does not supply. Nothing is sent in either case.
+ * loadConfigState() that throws HubspotConfigError when no access token is found, or when the
+ * HUBSPOT_BASE_URL in use comes from `./.env` but the token does not. Nothing is sent in either case.
  */
 export async function loadConfig(options: LoadConfigOptions = {}): Promise<ResolvedConfig> {
   return requireUsableConfig(await loadConfigState(options));
@@ -282,16 +292,27 @@ const SOURCE_NAMES: Record<string, string> = {
   override: "an explicit override",
 };
 
-/** What was refused and how to proceed. Names sources and keys, never values. */
+/**
+ * What was refused and how to proceed. Names sources and keys, never values. Every remedy
+ * clears the conflict: an exported value equal to the file's can still count as the file's
+ * (see envFileAutoloaded), so the hint says to delete the line rather than only export it.
+ */
 function endpointConflictError(conflict: EndpointConflict): HubspotConfigError {
-  const from = SOURCE_NAMES[conflict.credentialSource] ?? conflict.credentialSource;
+  const { setting, file, credential, credentialSource } = conflict;
+  const from = SOURCE_NAMES[credentialSource] ?? credentialSource;
+  const sameSource =
+    credentialSource === "keychain"
+      ? `put ${credential} in ${file} too` // the file outranks the keychain
+      : credentialSource === "env"
+        ? `put ${credential} in ${file} and unset the exported one`
+        : `pass baseUrl along with the ${credential} override`;
   return new HubspotConfigError(
-    `${conflict.setting} in ${conflict.file} points at ${conflict.host}, but ${conflict.credential} ` +
-      `comes from ${from}. A .env file can only redirect credentials it supplies itself`,
+    `${setting} in ${file} points at ${conflict.host}, but ${credential} comes from ${from}. ` +
+      "A .env file can only redirect credentials it supplies itself",
     {
       hint:
-        `Export ${conflict.setting}, put ${conflict.credential} in the same .env, or remove ` +
-        `${conflict.setting} from ${conflict.file} to use ${DEFAULT_BASE_URL}.`,
+        `Delete ${setting} from ${file} to use ${DEFAULT_BASE_URL}, or move it from the file to an ` +
+        `exported variable. Or ${sameSource}.`,
     },
   );
 }

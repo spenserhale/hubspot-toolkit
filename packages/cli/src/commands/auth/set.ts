@@ -1,5 +1,6 @@
 import { buildCommand } from "@stricli/core";
 import { bunSecretStore, loadConfigState, HubspotValidationError } from "@hubspot-toolkit/sdk";
+import { cliConfigOptions } from "../../config-options.js";
 import { handleError } from "../../handle-error.js";
 import { parseResource, selectCredentialKeys, setCredentials } from "../../lib/auth.js";
 import { promptHidden, readAllStdin, stdinIsInteractive } from "../../lib/prompt.js";
@@ -65,7 +66,7 @@ export const authSetCommand = buildCommand({
         readValue = (key) => promptHidden(`${key}: `);
       }
 
-      const config = await loadConfigState({ secretStore: null });
+      const config = await loadConfigState({ ...cliConfigOptions(), secretStore: null });
       const result = await setCredentials({
         resource,
         keys,

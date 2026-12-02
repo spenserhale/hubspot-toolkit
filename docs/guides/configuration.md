@@ -39,19 +39,19 @@ This toolkit has no user config file, so there is no tier between the keychain a
 
 A `.env` file may only choose where credentials it supplies itself are sent. `HUBSPOT_BASE_URL` from `./.env` is used only when `HUBSPOT_ACCESS_TOKEN` comes from the same file.
 
-If the token comes from the keychain, the environment or an SDK override instead, every command that calls the API exits `3` (MCP tools return an error) before sending anything. The error names the setting, the file and where the token came from, never its value. To proceed, do one of these:
+If the token comes from the keychain, the environment or an SDK override instead, every command that calls the API exits `3` (MCP tools return an error) before sending anything. `config show` and the `auth` commands still run, and `config show` reports the reason as `endpoint_error`. The error names the setting, the file and where the token came from, never its value. To proceed, do one of these:
 
-- export `HUBSPOT_BASE_URL`;
-- put `HUBSPOT_ACCESS_TOKEN` in the same `.env`;
-- remove `HUBSPOT_BASE_URL` from the file to use `https://api.hubapi.com`.
+- delete `HUBSPOT_BASE_URL` from the file to use `https://api.hubapi.com`;
+- move it from the file to an exported variable (delete the line and export it);
+- put `HUBSPOT_ACCESS_TOKEN` in the same `.env`. If the token is also exported, unset it, because exported values win.
 
-An exported `HUBSPOT_BASE_URL`, or a `baseUrl` override passed to the SDK, is used as given.
+An exported `HUBSPOT_BASE_URL`, or a `baseUrl` override passed to the SDK, wins over the file and is used as given. One exception applies when running from source with `bun run`: Bun copies `./.env` into the environment first, so an exported value equal to the one in the file can't be told apart from that copy and still counts as the file's. That is why the steps above say to delete the line when you export it. The standalone binary has no such copy, so it always uses an exported value as given.
 
 ## What the standalone binary loads
 
 The `hubspot` binary from `install.sh` reads the `HUBSPOT_*` keys from `./.env` itself, and nothing else from the working folder. It doesn't load `bunfig.toml`, and Bun doesn't load any `.env` file into its environment. Other variables you keep in `.env`, such as `HTTPS_PROXY`, and other files such as `.env.local`, don't affect the binary. Export them instead.
 
-Running from source with `bun run`, which includes the MCP server setup below, is different. Bun reads `bunfig.toml` and loads `.env`, `.env.local` and similar files from the working folder before the toolkit starts. The toolkit counts a value that matches `./.env` as coming from that file. Even so, run from source only in folders you trust.
+Running from source with `bun run`, which includes the MCP server setup below, is different. Bun reads `bunfig.toml` and loads `.env`, `.env.local` and similar files from the working folder before the toolkit starts. The toolkit counts a value that matches `./.env` as coming from that file. Even so, run from source only in folders you trust. SDK callers whose runtime never copies `./.env` into `process.env` can pass `envFileAutoloaded: false` to `loadConfig()` to get the binary's behaviour.
 
 ## OS keychain setup
 
@@ -89,7 +89,7 @@ hubspot auth migrate --dry-run     # see what would move
 hubspot auth migrate               # store it; prints clean_up: the files that still hold the token
 ```
 
-`migrate` skips keys already in the keychain unless `--overwrite`, and leaves process-env keys (`op run`, CI) alone. It never edits files. Delete the `HUBSPOT_ACCESS_TOKEN=` line from each `clean_up` file yourself: a `.env` value keeps overriding the keychain until you do. If that file also sets `HUBSPOT_BASE_URL`, export it or delete it as well: once the token comes from the keychain, a base URL from `.env` is refused.
+`migrate` skips keys already in the keychain unless `--overwrite`, and leaves process-env keys (`op run`, CI) alone. It never edits files. Delete the `HUBSPOT_ACCESS_TOKEN=` line from each `clean_up` file yourself: a `.env` value keeps overriding the keychain until you do. If that file also sets `HUBSPOT_BASE_URL`, delete that line too, and export it instead if you still need it: once the token comes from the keychain, a base URL from `.env` is refused.
 
 ## MCP setup
 

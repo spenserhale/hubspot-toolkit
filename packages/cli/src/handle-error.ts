@@ -8,14 +8,15 @@ import {
   loadConfig,
 } from "@hubspot-toolkit/sdk";
 import type { ResolvedConfig } from "@hubspot-toolkit/sdk";
+import { cliConfigOptions } from "./config-options.js";
 
 /**
  * Resolve config (env > ./.env > OS keychain) or exit 3 with a hint. Also exits 3, before any
- * request, when ./.env sets HUBSPOT_BASE_URL for a token it does not supply.
+ * request, when the HUBSPOT_BASE_URL in use comes from ./.env but the token does not.
  */
 export async function loadConfigOrExit(): Promise<ResolvedConfig> {
   try {
-    return await loadConfig();
+    return await loadConfig(cliConfigOptions());
   } catch (err) {
     handleError(err);
   }
