@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-02
+
 ### Changed
 
 - **Breaking:** `.env` is read only from the working folder. A `.env` in a parent folder is no longer read: run from the folder that holds it, export the variables, or move the token to the OS keychain with `hubspot auth set hubspot`.
@@ -43,5 +45,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `resolveConfig()` throws `HubspotConfigError` (a `HubspotError`) instead of a plain `Error`, and returns source metadata alongside `accessToken` and `baseUrl`.
 - `HubspotValidationError` accepts an optional `hint`, printed by the CLI.
 
-[Unreleased]: https://github.com/spenserhale/hubspot-toolkit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/spenserhale/hubspot-toolkit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/spenserhale/hubspot-toolkit/releases/tag/v0.3.0
 [0.2.0]: https://github.com/spenserhale/hubspot-toolkit/releases/tag/v0.2.0
