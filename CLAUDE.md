@@ -27,5 +27,6 @@ locally; use `node packages/cli/dist/bin.js --help` for smoke tests.
   invoked as the compiled binary (checked via `isCompiledBinary()` in
   `packages/cli/src/commands/upgrade.ts`), not via `bun run`/`npx`.
 - New releases are cut manually with `gh release create vX.Y.Z`, which
-  triggers `.github/workflows/binaries.yml` to cross-compile and attach the 5
-  platform binaries + checksums.
+  triggers `.github/workflows/binaries.yml` to cross-compile five platform binaries.
+  GitHub-hosted macOS runners sign and notarize both macOS binaries before
+  the workflow uploads the binaries and checksums.
